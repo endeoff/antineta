@@ -95,19 +95,20 @@ function karta() {
   if (S.presnost >= 150) return [sip('hleda'), 'Zpřesňuju', dlouho ? 'Zapni v telefonu Přesnou polohu pro Safari' : 'jsi někde v kruhu'];
   if (w.stav === 'naStart') return [sip('nahoru', uhelNavratu()), blizko(w.odstup), 'na začátek trasy'];
   if (w.stav === 'mimo') return [sip('nahoru', uhelNavratu()), blizko(w.odstup), 'mimo trasu, vrať se ' + Vedeni.navrat(uhelNavratu()), 1];
-  const o = w.odbocka; if (!o) return [sip('nahoru'), blizko(w.zbyva), 'rovně do cíle'];
-  const a = Math.abs(o.uhel), m = w.v.mista.find(x => x.m > w.metry + 30);
-  return [a > 165 ? sip('zpatky') : a < 55 ? sip('nahoru', o.uhel) : sip(o.uhel < 0 ? 'vlevo' : 'vpravo'), blizko(o.metry), Vedeni.slovy(o.uhel) + (m ? ', pak ' + m.nazev : '')];
+  if (w.vedle) return [sip('nahoru', uhelNavratu()), blizko(w.odstup), 'vedle trasy, vrať se ' + Vedeni.navrat(uhelNavratu()), 1];
+  const x = P.m ?? w.metry, o = w.odbockaOd(x); if (!o) return [sip('nahoru'), blizko(w.zbyva), 'rovně do cíle'];
+  const a = Math.abs(o.uhel), m = w.v.mista.find(q => q.m > x + 30);
+  return [a > 165 ? sip('zpatky') : a < 55 ? sip('nahoru', o.uhel) : sip(o.uhel < 0 ? 'vlevo' : 'vpravo'), o.metry < 8 ? 'Teď' : blizko(o.metry), Vedeni.slovy(o.uhel) + (o.pak != null ? ', hned pak ' + Vedeni.slovy(o.pak) : m ? ', pak ' + m.nazev : '')];
 }
 function jizda() {
   const v = S.ved.v; vzhled(obdobi(v.den)); app.className = 'jizda';
   app.innerHTML = '<div class="mapa"></div><div class="mlha"></div><section class="karta" aria-live="polite"></section><p class="hlaska" role="status"></p><section class="zem"><div class="dole"></div></section>';
-  mapa = new Mapa($('.mapa'), () => { if (S.pohled !== 'ruka') { S.pohled = 'ruka'; dole(); } }); mapa.nastav({ mista: body(v) });
+  P = novyPohyb(); mapa = new Mapa($('.mapa'), () => { S.tahKdy = Date.now(); if (S.pohled !== 'ruka') { S.pohled = 'ruka'; dole(); } }); mapa.nastav({ mista: body(v) });
   $('.zem').insertAdjacentHTML('beforeend', `<div class="kul" style="position:absolute"><button data-a="topo" aria-label="Turistická mapa">${ikona('mapa')}</button><button data-a="ja" aria-label="Moje poloha">${ikona('poloha')}</button></div>`);
   mapa.naZdroj = dole; mapa.zmena = () => { okraje(); pohled(false); kopce(v); };
   app.onclick = async e => {
     const a = e.target.closest('button')?.dataset.a;
-    if (a === 'topo') { S.topo = !S.topo; kresli(); } else if (a === 'ja') { S.pohled = 'ja'; kresli(); } else if (a === 'cela') { S.pohled = S.pohled === 'ja' ? 'cela' : 'ja'; kresli(); }
+    if (a === 'topo') { S.topo = !S.topo; kresli(); } else if (a === 'ja') { S.pohled = 'ja'; kresli(); } else if (a === 'cela') { S.tahKdy = Date.now(); S.pohled = S.pohled === 'ja' ? 'cela' : 'ja'; kresli(); }
     else if (a === 'jina') najdiJinou(); else if (a === 'hotovo') ukonci(); else if (a === 'ukoncit' && await dotaz('Ukončit navigaci?', 'Ukončit', 'Pokračovat')) ukonci();
   };
   dole(); okraje(); kresli(false);
@@ -118,15 +119,47 @@ function dole() {
   e.innerHTML = w.stav === 'vCili' ? '<button class="velke" data-a="hotovo">Hotovo</button>' : `<div class="cisla"><div><div class="c">${km(w.zbyva)}</div><small>zbývá</small></div><div><div class="c">${new Date(Date.now() + w.zbyvaSekund * 1000).toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' })}</div><small>v cíli</small></div><div><div class="c">${cz(Math.round(w.doKopce / 5) * 5)} m</div><small>do kopce</small></div></div><div class="odkazy">${w.stav === 'mimo' ? `<button data-a="jina" ${S.hleda ? 'disabled' : ''}>${S.hleda ? 'Hledám cestu…' : 'Najít jinou cestu'}</button>` : `<button data-a="cela">${S.pohled === 'ja' ? 'Celá trasa' : 'Zpět k poloze'}</button>`}<button class="k" data-a="ukoncit">Ukončit</button></div>`;
   $('[data-a=topo]').setAttribute('aria-pressed', S.topo); $('[data-a=ja]').setAttribute('aria-pressed', S.pohled === 'ja'); $('.zem .zdroje')?.remove(); $('.zem').insertAdjacentHTML('beforeend', zdroje());
 }
+
+/// Co je vidět na mapě mezi dvěma polohami z telefonu: šipka jde dál stejnou rychlostí po trase a další poloha ji jen opraví.
+const novyPohyb = () => ({ m: null, b: null, od: [0, 0], smer: null, rychlost: 0, kdy: 0 });
+let P = novyPohyb(), smycka = 0, snimek = 0, kartaKdy = 0;
+const klid = matchMedia('(prefers-reduced-motion: reduce)');
+/// Kolik metrů je vidět na šířku: v klidu kus cesty dopředu, u odbočky jen její okolí.
+function sirka(w) {
+  if (S.presnost >= 150) return Math.min(20000, S.presnost * 2.6); const kolo = w.v.naKole, daleko = kolo ? 700 : 320, zblizka = kolo ? 260 : 130; if (w.stav !== 'naTrase') return Math.max(daleko, Math.min(20000, w.odstup * 2.4));
+  const x = P.m ?? w.metry, o = w.odbockaOd(x), za = w.v.odbocky.some(i => x - w.v.m[i] >= 2 && x - w.v.m[i] < (kolo ? 30 : 14)); return za ? zblizka : o ? Math.max(zblizka, Math.min(daleko, o.metry * 2.3)) : daleko;
+}
+function pohyb(dt) {
+  const w = S.ved, v = w.v; if (!S.ja) return; const k = t => dt > 2 || klid.matches ? 1 : 1 - Math.exp(-dt / t), na = w.stav === 'naTrase' && S.presnost < 150; let b, smer = S.kurz;
+  if (na) {
+    // Přes odbočku se šipka nedopočítává, dokud ji nepotvrdí skutečná poloha.
+    const o = w.odbocka, c = Math.min(v.delka, o ? Math.max(w.metry, o.m) : Infinity, w.metry + P.rychlost * Math.min(4, (Date.now() - P.kdy) / 1000));
+    const skok = P.m == null || Math.abs(P.m - c) > 80; P.m = skok ? c : c < P.m && P.m - c < 6 ? P.m : P.m + (c - P.m) * k(c < P.m ? 2.5 : .6);
+    // Drobná nepřesnost se srovná na trasu; kdo z ní opravdu schází, toho je vidět vedle.
+    const a = Math.min(1, Math.max(0, (w.odstup - Math.max(8, Math.min(20, S.presnost * .8))) / 8)), t = w.kTrase; P.od = P.od.map((x, i) => x + ((S.ja[i] - t[i]) * a - x) * (skok ? 1 : k(.6))); b = v.bod(P.m).slice(0, 2).map((x, i) => x + P.od[i]);
+    if (P.rychlost > .4 && a < .5) smer = Bod.smer(v.bod(P.m - 2), v.bod(P.m + 8));
+  } else { P.m = null; P.od = [0, 0]; b = S.ja; }
+  P.b = !P.b || Bod.dal(P.b, b) > 300 ? [...b] : P.b.map((x, i) => x + (b[i] - x) * k(na ? .15 : .7));
+  if (smer != null) P.smer = P.smer == null ? smer : P.smer + Bod.uhel(P.smer, smer) * k(.35);
+  Object.assign(mapa, { ja: P.b, smer: P.smer, presnost: S.presnost });
+  if (S.pohled === 'ja') mapa.sleduj(P.b, sirka(w), k(.3), k(.8)); else mapa.kresliJa();
+}
+function tik(t) {
+  smycka = 0; if (!S.ved || S.ved.stav === 'vCili' || !mapa || app.className !== 'jizda') return; smycka = requestAnimationFrame(tik); if (t - snimek < 30) return;
+  const dt = (t - snimek) / 1000; snimek = t; pohyb(dt); if (t - kartaKdy > 200) { kartaKdy = t; kresliKartu(); }
+}
 function pohled(plynule) {
   const w = S.ved; if (!w || !mapa) return;
-  if (S.pohled === 'ja' && S.ja) mapa.stredNa(S.ja, Math.max(S.presnost >= 150 ? Math.min(20000, S.presnost * 2.6) : 0, w.v.naKole ? 1100 : 600, Math.min(20000, (w.stav === 'naTrase' ? 0 : w.odstup) * 2.4)), plynule); else if (S.pohled === 'cela' || !S.ja && S.pohled === 'ja') mapa.ukaz(w.v.body, plynule);
+  if (S.pohled === 'ja' && S.ja) { if (!plynule || document.hidden) mapa.sleduj(P.b || S.ja, sirka(w), 1, 1); } else if (S.pohled === 'cela' || !S.ja && S.pohled === 'ja') mapa.ukaz(w.v.body, plynule);
 }
+function kresliKartu() { const [i, a, b, c] = karta(), k = $('.karta'), h = `${i}<div><div class="c">${esc(a)}</div>${b ? `<p>${esc(b)}</p>` : ''}</div>`; if (k.dataset.h !== h) { k.innerHTML = h; k.dataset.h = h; } k.classList.toggle('cer', !!c); }
+/// Kousek trasy před odbočkou a za ní, když už je blízko.
+function kusOdbocky(w) { const o = w.stav === 'naTrase' && w.odbockaOd(P.m ?? w.metry), v = w.v, [d, l] = v.naKole ? [400, 40] : [180, 20]; if (!o || o.metry > d) return null; const a = Math.max(0, o.m - l), c = Math.min(v.delka, o.m + l * 1.2); return c - a < l ? null : Array.from({ length: 19 }, (_, i) => v.bod(a + (c - a) * i / 18)); }
 function kresli(plynule = true) {
-  const w = S.ved, v = w.v; if (!mapa) return; const [i, a, b, c] = karta(), k = $('.karta'), h = `${i}<div><div class="c">${esc(a)}</div>${b ? `<p>${esc(b)}</p>` : ''}</div>`; if (k.dataset.h !== h) { k.innerHTML = h; k.dataset.h = h; } k.classList.toggle('cer', !!c); $('.hlaska').textContent = S.hlaska;
-  let j = v.m.findIndex(x => x > w.metry); if (j < 0) j = v.body.length; const tady = v.bod(w.metry);
-  mapa.topo = S.topo || !navigator.onLine; mapa.nastav({ usla: w.metry > 5 ? [...v.body.slice(0, j), tady] : null, trasa: [tady, ...v.body.slice(j)], obrat: v.obrat >= j ? v.obrat - j + 1 : null, ja: S.ja, presnost: S.presnost, smer: S.kurz, navrat: S.ja && (w.stav === 'mimo' || w.stav === 'naStart' && w.odstup > 40) ? [S.ja, w.kTrase] : null });
-  dole(); kopce(v); pohled(plynule);
+  const w = S.ved, v = w.v; if (!mapa) return; if (S.ja && !P.b) pohyb(9); kresliKartu(); $('.hlaska').textContent = S.hlaska;
+  const x = P.m ?? w.metry; let j = v.m.findIndex(q => q > x); if (j < 0) j = v.body.length; const tady = v.bod(x);
+  mapa.topo = S.topo || !navigator.onLine; mapa.nastav({ siroka: true, odbocka: kusOdbocky(w), usla: x > 5 ? [...v.body.slice(0, j), tady] : null, trasa: [tady, ...v.body.slice(j)], obrat: v.obrat >= j ? v.obrat - j + 1 : null, navrat: S.ja && (w.stav === 'mimo' || w.vedle || w.stav === 'naStart' && w.odstup > 40) ? [S.ja, w.kTrase] : null });
+  dole(); kopce(v); pohled(plynule); if (!smycka) smycka = requestAnimationFrame(tik);
 }
 
 // Displej při navigaci nezhasne; když se stránka vrátí do popředí, hlídání se obnoví.
@@ -147,7 +180,7 @@ async function predem() {
   let ano = !!pamet.cti('poloha'); try { const s = (await navigator.permissions.query({ name: 'geolocation' })).state; ano = s === 'granted' || ano && s !== 'denied'; } catch {}
   if (ano && S.vylet && !S.ved) sleduj();
 }
-function natoceni(e) { const k = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null); if (k == null || Math.abs(Bod.uhel(S.kompas ?? 999, k)) < 5) return; S.kompas = k; if (!S.jde) { S.kurz = k; if (S.ved && S.ja && !S.ceka) { S.ceka = true; setTimeout(() => { S.ceka = false; if (S.ved) kresli(); }, 200); } } }
+function natoceni(e) { const k = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null); if (k == null || S.kompas != null && Math.abs(Bod.uhel(S.kompas, k)) < 2) return; S.kompas = k; if (!S.jde) S.kurz = k; }
 /// Volá se rovnou z klepnutí, jinak iPhone zvuk a kompas nepovolí.
 function pripravTelefon() {
   try { zvuk ??= new (window.AudioContext || window.webkitAudioContext)(); zvuk.resume(); } catch {}
@@ -161,9 +194,13 @@ function ukonci() { nesleduj(); zamek?.release().catch(() => {}); zamek = null; 
 function uloz(hned) { const w = S.ved; if (!w || !hned && Math.abs(w.metry - zapsano) < 80) return; zapsano = w.metry; const { body, odbocky, mista, sekundy, stoupani, nazev, start, zpusob, den, obrat } = w.v; pamet.zapis('jizda', { kod: S.kod, metry: w.metry, vyrazil: S.vyrazil, v: { body, odbocky, mista, sekundy, stoupani, nazev, start, zpusob, obrat, den: +den } }); }
 function nova(b, presnost, rychlost, kurz) {
   const w = S.ved; if (!w) return; const pred = w.stav; S.ja = b; S.presnost = presnost; S.jde = rychlost > .7 && kurz != null && !isNaN(kurz); if (S.jde) S.kurz = kurz; else if (S.kompas != null) S.kurz = S.kompas;
-  w.poloha(b, presnost);
+  const bylo = w.metry, bylVedle = w.vedle, ted = Date.now(), t = (ted - P.kdy) / 1000; w.poloha(b, presnost);
+  // Rychlost po trase; z telefonu, a když ji nehlásí, z ujité vzdálenosti.
+  const r = rychlost >= 0 && rychlost != null ? rychlost : P.kdy && t > .3 && t < 15 && pred === 'naTrase' ? Math.max(0, w.metry - bylo) / t : 0; P.rychlost = w.stav !== 'naTrase' || r < .3 ? 0 : Math.min(w.v.naKole ? 15 : 2.5, P.rychlost ? P.rychlost + (r - P.rychlost) * .4 : r); P.kdy = ted;
   if (w.stav === 'mimo') { if (Date.now() - mimoKdy > 180000) { mimoKdy = Date.now(); pipni([660, 440, 330]); } } else { if (pred === 'mimo') S.hlaska = ''; mimoKdy = 0; }
-  const o = w.stav === 'naTrase' && w.odbocka; if (o && o.metry < (w.v.naKole ? 90 : 40) && !ohlaseno.has(o.poradi)) { ohlaseno.add(o.poradi); pipni(o.uhel < 0 ? [880, 660] : [660, 880]); }
+  if (w.vedle && !bylVedle && pred !== 'mimo') pipni([660, 440]);
+  const o = w.stav === 'naTrase' && !w.vedle && w.odbocka; if (o && o.metry < (w.v.naKole ? 90 : 40) && !ohlaseno.has(o.poradi)) { ohlaseno.add(o.poradi); pipni(o.uhel < 0 ? [880, 660] : [660, 880]); if (S.pohled !== 'ja' && Date.now() - (S.tahKdy || 0) > 8000) S.pohled = 'ja'; }
+  if (o && o.metry < (w.v.naKole ? 25 : 10) && !ohlaseno.has(o.poradi + 't')) { ohlaseno.add(o.poradi + 't'); pipni([990]); }
   if (w.stav === 'vCili' && pred !== 'vCili') { pipni([523, 659, 784]); nesleduj(); zamek?.release().catch(() => {}); }
   uloz(pred !== w.stav); if (!document.hidden) kresli();
 }

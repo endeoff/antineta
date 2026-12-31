@@ -47,7 +47,7 @@ class Vylet {
 
 /// stav: naStart, naTrase, mimo, vCili
 class Vedeni {
-  constructor(v, metry = 0) { this.v = v; this.metry = metry; this.stav = metry > 0 ? 'naTrase' : 'naStart'; this.odstup = 0; this.kTrase = v.body[0]; this.venku = 0; let s = 0; this.nahoru = v.body.map((b, i) => i ? s += Math.max(0, b[2] - v.body[i - 1][2]) : 0); }
+  constructor(v, metry = 0) { this.v = v; this.metry = metry; this.stav = metry > 0 ? 'naTrase' : 'naStart'; this.odstup = 0; this.kTrase = v.body[0]; this.venku = 0; this.stranou = 0; let s = 0; this.nahoru = v.body.map((b, i) => i ? s += Math.max(0, b[2] - v.body[i - 1][2]) : 0); }
   nejbliz(b, od, po, plynule) {
     const v = this.v; let nej = Infinity, r = null;
     for (let i = 0; i < v.body.length - 1; i++) {
@@ -64,17 +64,24 @@ class Vedeni {
     const mez = Math.max(35, Math.min(80, presnost * 1.5)), cel = this.v.delka; let n = this.nejbliz(b, Math.max(0, this.metry - 80), Math.min(cel, this.metry + 350), true);
     if (!n || n.d > mez) { const v = this.nejbliz(b, 0, cel); if (v) { const dal = this.nejbliz(b, Math.min(this.metry, cel), cel), c = dal && dal.d <= Math.max(mez, v.d + 10) ? dal : v; if (c.d <= mez || this.stav === 'naStart' || !n) n = c; else if (n.d > v.d + 60) n = c; } }
     if (!n) return;
-    this.odstup = n.d; this.kTrase = this.v.bod(n.m);
+    this.odstup = n.d; this.kTrase = this.v.bod(n.m); this.stranou = n.d > Math.max(18, presnost * 1.6) ? this.stranou + 1 : 0;
     if (n.d <= mez) { this.venku = 0; this.metry = n.m; this.stav = 'naTrase'; if (cel - n.m < 25 && cel > 100) { this.stav = 'vCili'; this.metry = cel; } }
     else if (this.stav !== 'naStart' && ++this.venku >= 3) this.stav = 'mimo';
   }
+  /// Ještě ne úplně mimo, ale už zřetelně vedle: nejspíš minutá odbočka.
+  get vedle() { return this.stav === 'naTrase' && this.stranou >= 3; }
   get zbyva() { return Math.max(0, this.v.delka - this.metry); }
   get doKopce() {
     const c = this.nahoru[this.nahoru.length - 1]; if (!c) return 0; const m = this.v.m; let i = m.length - 1; while (i > 0 && m[i] > this.metry) i--;
     const h = i + 1 < m.length ? this.nahoru[i] + (this.nahoru[i + 1] - this.nahoru[i]) * (this.metry - m[i]) / Math.max(1e-6, m[i + 1] - m[i]) : this.nahoru[i]; return this.v.stoupani * (1 - h / c);
   }
   get zbyvaSekund() { return this.v.sekundy * (this.zbyva / 4000 + this.doKopce / 300) / Math.max(.001, this.v.delka / 4000 + this.v.stoupani / 300); }
-  get odbocka() { const p = this.v.odbocky.findIndex(i => this.v.m[i] > this.metry + 8); if (p < 0) return null; const i = this.v.odbocky[p]; return { poradi: p, metry: this.v.m[i] - this.metry, uhel: this.v.zatoceni(i) }; }
+  /// Nejbližší odbočka z daného místa trasy; platí, dokud se jí neprojde. `pak` je ta, která přijde hned za ní.
+  odbockaOd(x) {
+    const v = this.v, p = v.odbocky.findIndex(i => v.m[i] > x - 2); if (p < 0) return null; const i = v.odbocky[p], j = v.odbocky[p + 1];
+    return { poradi: p, m: v.m[i], metry: Math.max(0, v.m[i] - x), uhel: v.zatoceni(i), pak: j != null && v.m[j] - v.m[i] < (v.naKole ? 80 : 40) ? v.zatoceni(j) : null };
+  }
+  get odbocka() { return this.odbockaOd(this.metry); }
   static slovy(u) { const s = u < 0 ? 'doleva' : 'doprava', a = Math.abs(u); return a > 165 ? 'zpátky' : a > 125 ? 'ostře ' + s : a < 55 ? 'mírně ' + s : s; }
   static navrat(u) { const a = Math.abs(u); return a < 35 ? 'rovně' : a > 145 ? 'zpátky' : u < 0 ? 'doleva' : 'doprava'; }
 }
