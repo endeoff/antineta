@@ -30,10 +30,32 @@ function vzhled(o) { document.body.className = o; $('meta[name=theme-color]').co
 
 function uvod() {
   mapa = null; vzhled(obdobi(new Date())); app.className = 'uv';
-  app.innerHTML = `<section class="uvod"><h1 class="c"><i>A</i>nti<i>neta</i></h1><p class="${S.hlaska ? 'ch' : ''}">${S.hlaska || 'Namiř foťák na QR kód výletu v Antinetě'}</p>${S.vylety.map((p, i) => `<div class="vyl"><button data-i="${i}"><span>${esc(p.nazev)}</span><span>${km(p.delka)}</span></button><button class="x" data-x="${i}" aria-label="Smazat ${esc(p.nazev)}">${ikona('krizek')}</button></div>`).join('')}</section><section class="zem"></section>`;
-  app.onclick = async e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.i) otevri(S.vylety[b.dataset.i].kod); else if (b.dataset.x && await dotaz('Smazat výlet?', 'Smazat', 'Nechat')) { S.vylety.splice(b.dataset.x, 1); pamet.zapis('vylety', S.vylety); uvod(); } };
+  app.innerHTML = `<section class="uvod"><h1 class="c"><i>A</i>nti<i>neta</i></h1><p class="ch" role="status">${esc(S.hlaska)}</p><button class="velke" data-sken>Naskenovat QR kód</button>${S.vylety.map((p, i) => `<div class="vyl"><button data-i="${i}"><span>${esc(p.nazev)}</span><span>${km(p.delka)}</span></button><button class="x" data-x="${i}" aria-label="Smazat ${esc(p.nazev)}">${ikona('krizek')}</button></div>`).join('')}</section><section class="zem"></section>`;
+  app.onclick = async e => { const b = e.target.closest('button'); if (!b) return; if ('sken' in b.dataset) skenuj(); else if (b.dataset.i) otevri(S.vylety[b.dataset.i].kod); else if (b.dataset.x && await dotaz('Smazat výlet?', 'Smazat', 'Nechat')) { S.vylety.splice(b.dataset.x, 1); pamet.zapis('vylety', S.vylety); uvod(); } };
   const v = { delka: 1, bod: x => [0, 0, 60 + 45 * Math.sin(x * 7) + 25 * Math.sin(x * 17)], den: new Date(), zpusob: 'pesky' }; kopce(v);
 }
+
+/// Fotoaparát v okně přes celou obrazovku; obraz zůstává v telefonu.
+let skener = null;
+async function skenuj() {
+  if (skener) return; const ja = skener = { proud: null }, e = document.createElement('section'); e.className = 'sken'; e.innerHTML = '<video playsinline muted autoplay></video><div class="ram"></div><p role="status">Namiř na QR kód v Antinetě</p><button class="velke">Zrušit</button>'; app.append(e);
+  const video = e.querySelector('video'), p = e.querySelector('p');
+  ja.konec = () => { if (skener !== ja) return; skener = null; ja.proud?.getTracks().forEach(t => t.stop()); e.remove(); }; e.querySelector('button').onclick = x => { x.stopPropagation(); ja.konec(); };
+  try {
+    const proud = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } }); if (skener !== ja) { proud.getTracks().forEach(t => t.stop()); return; }
+    ja.proud = proud; video.srcObject = proud; await video.play();
+  } catch (x) { if (skener === ja) { ja.konec(); S.hlaska = x?.name === 'NotAllowedError' ? 'Povol fotoaparát v nastavení telefonu pro Safari' : 'Fotoaparát se nepodařilo zapnout'; uvod(); } return; }
+  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
+  while (skener === ja) {
+    const w = video.videoWidth, h = video.videoHeight, a = Math.min(w, h), n = Math.min(a, 1080);
+    if (a) {
+      if (c.width !== n) c.width = c.height = n; g.drawImage(video, (w - a) / 2, (h - a) / 2, a, a, 0, 0, n, n); let t = null; try { t = Qr.cti(g.getImageData(0, 0, n, n).data, n, n); } catch {}
+      if (t) { const kod = t.slice(t.indexOf('#') + 1); if (t.includes('#') && Vylet.zKodu(kod)) { ja.konec(); navigator.vibrate?.(80); otevri(kod); return; } p.textContent = 'Tenhle kód není výlet z Antinety'; }
+    }
+    await new Promise(r => setTimeout(r, 120));
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) skener?.konec(); });
 
 function pred() {
   const v = S.vylet; vzhled(obdobi(v.den)); app.className = 'pred';
@@ -41,8 +63,8 @@ function pred() {
   mapa = new Mapa($('.mapa'), () => { S.pohled = 'ruka'; }); mapa.topo = !navigator.onLine; mapa.okraj = [58, 34, 100, 34]; S.pohled = 'cela'; $('.zem').insertAdjacentHTML('beforeend', zdroje());
   mapa.naZdroj = () => { $('.zdroje')?.remove(); $('.zem').insertAdjacentHTML('beforeend', zdroje()); };
   mapa.zmena = () => { if (S.pohled === 'cela') mapa.ukaz(v.body); kopce(v); }; mapa.nastav({ trasa: v.body, obrat: v.obrat, mista: body(v) }); mapa.ukaz(v.body);
-  app.onclick = e => { const a = e.target.closest('button')?.dataset.a; if (a === 'zpet') { S.vylet = null; S.hlaska = ''; history.replaceState(null, '', location.pathname); uvod(); } else if (a === 'vyrazit') vyraz(); };
-  stahni(v); predpoved(v); kopce(v);
+  app.onclick = e => { const a = e.target.closest('button')?.dataset.a; if (a === 'zpet') { nesleduj(); S.vylet = null; S.hlaska = ''; history.replaceState(null, '', location.pathname); uvod(); } else if (a === 'vyrazit') vyraz(); };
+  stahni(v); predpoved(v); kopce(v); predem();
 }
 async function predpoved(v) {
   try {
@@ -68,7 +90,9 @@ function karta() {
   const w = S.ved;
   if (S.bezPolohy) return [sip('hleda'), 'Poloha je vypnutá', 'Povol ji v nastavení telefonu pro Safari', 1];
   if (w.stav === 'vCili') return [sip('vlajka'), 'V cíli', km(w.v.delka) + (S.vyrazil ? ' za ' + cas((Date.now() - S.vyrazil) / 1000) : '')];
-  if (!S.ja) return [sip('hleda'), 'Hledám polohu', ''];
+  const dlouho = Date.now() - S.hledaOd > 15000;
+  if (!S.ja) return [sip('hleda'), 'Hledám polohu', dlouho ? 'Venku to půjde rychleji' : ''];
+  if (S.presnost >= 150) return [sip('hleda'), 'Zpřesňuju', dlouho ? 'Zapni v telefonu Přesnou polohu pro Safari' : 'jsi někde v kruhu'];
   if (w.stav === 'naStart') return [sip('nahoru', uhelNavratu()), blizko(w.odstup), 'na začátek trasy'];
   if (w.stav === 'mimo') return [sip('nahoru', uhelNavratu()), blizko(w.odstup), 'mimo trasu, vrať se ' + Vedeni.navrat(uhelNavratu()), 1];
   const o = w.odbocka; if (!o) return [sip('nahoru'), blizko(w.zbyva), 'rovně do cíle'];
@@ -96,21 +120,32 @@ function dole() {
 }
 function pohled(plynule) {
   const w = S.ved; if (!w || !mapa) return;
-  if (S.pohled === 'ja' && S.ja) mapa.stredNa(S.ja, Math.max(w.v.naKole ? 1100 : 600, Math.min(20000, (w.stav === 'naTrase' ? 0 : w.odstup) * 2.4)), plynule); else if (S.pohled === 'cela' || !S.ja && S.pohled === 'ja') mapa.ukaz(w.v.body, plynule);
+  if (S.pohled === 'ja' && S.ja) mapa.stredNa(S.ja, Math.max(S.presnost >= 150 ? Math.min(20000, S.presnost * 2.6) : 0, w.v.naKole ? 1100 : 600, Math.min(20000, (w.stav === 'naTrase' ? 0 : w.odstup) * 2.4)), plynule); else if (S.pohled === 'cela' || !S.ja && S.pohled === 'ja') mapa.ukaz(w.v.body, plynule);
 }
 function kresli(plynule = true) {
   const w = S.ved, v = w.v; if (!mapa) return; const [i, a, b, c] = karta(), k = $('.karta'), h = `${i}<div><div class="c">${esc(a)}</div>${b ? `<p>${esc(b)}</p>` : ''}</div>`; if (k.dataset.h !== h) { k.innerHTML = h; k.dataset.h = h; } k.classList.toggle('cer', !!c); $('.hlaska').textContent = S.hlaska;
   let j = v.m.findIndex(x => x > w.metry); if (j < 0) j = v.body.length; const tady = v.bod(w.metry);
-  mapa.topo = S.topo || !navigator.onLine; mapa.nastav({ usla: w.metry > 5 ? [...v.body.slice(0, j), tady] : null, trasa: [tady, ...v.body.slice(j)], obrat: v.obrat >= j ? v.obrat - j + 1 : null, ja: S.ja, smer: S.kurz, navrat: S.ja && (w.stav === 'mimo' || w.stav === 'naStart' && w.odstup > 40) ? [S.ja, w.kTrase] : null });
+  mapa.topo = S.topo || !navigator.onLine; mapa.nastav({ usla: w.metry > 5 ? [...v.body.slice(0, j), tady] : null, trasa: [tady, ...v.body.slice(j)], obrat: v.obrat >= j ? v.obrat - j + 1 : null, ja: S.ja, presnost: S.presnost, smer: S.kurz, navrat: S.ja && (w.stav === 'mimo' || w.stav === 'naStart' && w.odstup > 40) ? [S.ja, w.kTrase] : null });
   dole(); kopce(v); pohled(plynule);
 }
 
 // Displej při navigaci nezhasne; když se stránka vrátí do popředí, hlídání se obnoví.
 async function sviti() { try { if (S.ved && S.ved.stav !== 'vCili' && !document.hidden && 'wakeLock' in navigator) { zamek = await navigator.wakeLock.request('screen'); if (!S.ved) { zamek.release(); zamek = null; } } } catch {} }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ved) { sviti(); sleduj(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ved) { sviti(); if (Date.now() - Math.max(S.fixKdy || 0, sledujOd) > 8000) sleduj(); } });
+let sledujOd = 0, znovu = 0;
+const nesleduj = () => { clearTimeout(znovu); if (hlida != null) navigator.geolocation.clearWatch(hlida); hlida = null; };
 function sleduj() {
-  if (!navigator.geolocation || !S.ved || S.ved.stav === 'vCili') return; if (hlida != null) navigator.geolocation.clearWatch(hlida);
-  hlida = navigator.geolocation.watchPosition(p => { S.bezPolohy = false; nova([p.coords.latitude, p.coords.longitude], p.coords.accuracy, p.coords.speed, p.coords.heading); }, e => { if (e.code === 1) { S.bezPolohy = true; kresli(); } }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
+  if (!navigator.geolocation || !(S.ved || S.vylet) || S.ved?.stav === 'vCili') return; nesleduj(); sledujOd = Date.now(); let presna = false;
+  const mam = p => { S.bezPolohy = false; S.fixKdy = Date.now(); if (!S.znaPolohu) { S.znaPolohu = true; pamet.zapis('poloha', 1); } const c = p.coords, f = [[c.latitude, c.longitude], c.accuracy, c.speed, c.heading]; S.posledni = f; if (S.ved) nova(...f); };
+  const ne = e => { if (e.code === 1) { nesleduj(); S.bezPolohy = true; if (S.ved) kresli(); } else if (hlida != null) { clearTimeout(znovu); znovu = setTimeout(sleduj, 1000); } };
+  hlida = navigator.geolocation.watchPosition(p => { if (p.coords.accuracy < 150) presna = true; else if (presna) return; mam(p); }, ne, { enableHighAccuracy: true, maximumAge: 5000, timeout: 60000 });
+  // Přibližná poloha ze sítě je hned; přesná ji nahradí, jakmile ji telefon najde.
+  const ja = hlida; if (Date.now() - (S.fixKdy || 0) > 20000) navigator.geolocation.getCurrentPosition(p => { if (hlida === ja && !presna) mam(p); }, () => {}, { enableHighAccuracy: false, maximumAge: 60000, timeout: 10000 });
+}
+/// Kdo už polohu jednou povolil, tomu se hledá hned po otevření výletu.
+async function predem() {
+  let ano = !!pamet.cti('poloha'); try { const s = (await navigator.permissions.query({ name: 'geolocation' })).state; ano = s === 'granted' || ano && s !== 'denied'; } catch {}
+  if (ano && S.vylet && !S.ved) sleduj();
 }
 function natoceni(e) { const k = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null); if (k == null || Math.abs(Bod.uhel(S.kompas ?? 999, k)) < 5) return; S.kompas = k; if (!S.jde) { S.kurz = k; if (S.ved && S.ja && !S.ceka) { S.ceka = true; setTimeout(() => { S.ceka = false; if (S.ved) kresli(); }, 200); } } }
 /// Volá se rovnou z klepnutí, jinak iPhone zvuk a kompas nepovolí.
@@ -120,16 +155,16 @@ function pripravTelefon() {
 }
 function pipni(tony) { navigator.vibrate?.(tony.length > 2 ? [200, 100, 200, 100, 200] : 200); if (!zvuk || zvuk.state !== 'running') return; tony.forEach((f, i) => { const o = zvuk.createOscillator(), g = zvuk.createGain(), t = zvuk.currentTime + i * .2; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .18); o.connect(g).connect(zvuk.destination); o.start(t); o.stop(t + .2); }); }
 
-function vyraz() { S.ved = new Vedeni(S.vylet); S.vyrazil = Date.now(); S.ja = null; S.pohled = 'ja'; S.hlaska = ''; ohlaseno = new Set(); mimoKdy = 0; pripravTelefon(); uloz(true); jizda(); sleduj(); sviti(); }
-function ukonci() { if (hlida != null) navigator.geolocation.clearWatch(hlida); hlida = null; zamek?.release().catch(() => {}); zamek = null; removeEventListener('deviceorientation', natoceni); removeEventListener('deviceorientationabsolute', natoceni); S.ved = null; S.ja = null; S.hlaska = ''; pamet.zapis('jizda', null); S.vylet = Vylet.zKodu(S.kod); S.vylet ? pred() : uvod(); }
+function vyraz() { S.ved = new Vedeni(S.vylet); S.vyrazil = Date.now(); S.ja = null; S.pohled = 'ja'; S.hlaska = ''; ohlaseno = new Set(); mimoKdy = 0; S.hledaOd = Date.now(); S.presnost = 0; S.bezPolohy = false; pripravTelefon(); uloz(true); jizda(); if (hlida == null) sleduj(); if (S.posledni && Date.now() - S.fixKdy < 20000) nova(...S.posledni); setTimeout(() => { if (S.ved && (!S.ja || S.presnost >= 150)) kresli(); }, 15500); sviti(); }
+function ukonci() { nesleduj(); zamek?.release().catch(() => {}); zamek = null; removeEventListener('deviceorientation', natoceni); removeEventListener('deviceorientationabsolute', natoceni); S.ved = null; S.ja = null; S.hlaska = ''; pamet.zapis('jizda', null); S.vylet = Vylet.zKodu(S.kod); S.vylet ? pred() : uvod(); }
 /// Rozjetá navigace přežije zavření stránky, i když vede po nově nalezené cestě.
 function uloz(hned) { const w = S.ved; if (!w || !hned && Math.abs(w.metry - zapsano) < 80) return; zapsano = w.metry; const { body, odbocky, mista, sekundy, stoupani, nazev, start, zpusob, den, obrat } = w.v; pamet.zapis('jizda', { kod: S.kod, metry: w.metry, vyrazil: S.vyrazil, v: { body, odbocky, mista, sekundy, stoupani, nazev, start, zpusob, obrat, den: +den } }); }
 function nova(b, presnost, rychlost, kurz) {
-  const w = S.ved; if (!w) return; const pred = w.stav; S.ja = b; S.jde = rychlost > .7 && kurz != null && !isNaN(kurz); if (S.jde) S.kurz = kurz; else if (S.kompas != null) S.kurz = S.kompas;
+  const w = S.ved; if (!w) return; const pred = w.stav; S.ja = b; S.presnost = presnost; S.jde = rychlost > .7 && kurz != null && !isNaN(kurz); if (S.jde) S.kurz = kurz; else if (S.kompas != null) S.kurz = S.kompas;
   w.poloha(b, presnost);
   if (w.stav === 'mimo') { if (Date.now() - mimoKdy > 180000) { mimoKdy = Date.now(); pipni([660, 440, 330]); } } else { if (pred === 'mimo') S.hlaska = ''; mimoKdy = 0; }
   const o = w.stav === 'naTrase' && w.odbocka; if (o && o.metry < (w.v.naKole ? 90 : 40) && !ohlaseno.has(o.poradi)) { ohlaseno.add(o.poradi); pipni(o.uhel < 0 ? [880, 660] : [660, 880]); }
-  if (w.stav === 'vCili' && pred !== 'vCili') { pipni([523, 659, 784]); navigator.geolocation.clearWatch(hlida); hlida = null; zamek?.release().catch(() => {}); }
+  if (w.stav === 'vCili' && pred !== 'vCili') { pipni([523, 659, 784]); nesleduj(); zamek?.release().catch(() => {}); }
   uloz(pred !== w.stav); if (!document.hidden) kresli();
 }
 
@@ -152,7 +187,7 @@ async function najdiJinou() {
 function otevri(kod) {
   const v = Vylet.zKodu(kod); if (!v) { S.hlaska = 'Tenhle kód není výlet z Antinety'; uvod(); return; }
   S.kod = kod; S.vylet = v; S.hlaska = ''; S.vylety = [{ kod, nazev: v.nazev, delka: v.delka }, ...S.vylety.filter(p => p.kod !== kod)].slice(0, 30); pamet.zapis('vylety', S.vylety);
-  if (location.hash !== '#' + kod) history.replaceState(null, '', '#' + kod); pred();
+  skener?.konec(); if (location.hash !== '#' + kod) history.replaceState(null, '', '#' + kod); pred();
 }
 async function start() {
   const kod = location.hash.slice(1), j = pamet.cti('jizda', null);
@@ -164,7 +199,7 @@ async function start() {
 }
 addEventListener('hashchange', async () => { const k = location.hash.slice(1); if (!k || k === S.kod) return; if (S.ved) { if (!await dotaz('Ukončit rozjetou navigaci?', 'Ukončit', 'Pokračovat')) return; ukonci(); } otevri(k); });
 addEventListener('online', () => S.ved ? kresli() : mapa && (mapa.topo = false, mapa.kresli())); addEventListener('offline', () => S.ved ? kresli() : mapa && (mapa.topo = true, mapa.kresli()));
-addEventListener('resize', () => { if (!S.vylet && !S.ved) uvod(); });
+addEventListener('resize', () => { if (!S.vylet && !S.ved && !skener) uvod(); });
 setInterval(() => { if (S.ved && !document.hidden) dole(); }, 20000);
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 start();

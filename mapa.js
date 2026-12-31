@@ -59,7 +59,7 @@ class Mapa {
     if (this.usla?.length > 1) { const d = this.cesta(this.usla.map(b => this.naPlochu(b))); s += cara(d, '#fff', 11) + cara(d, '#8097A3', 6); }
     if (this.trasa?.length > 1) { const p = this.trasa.map(b => this.naPlochu(b)), d = this.cesta(p); s += cara(d, '#fff', 11) + cara(d, '#D2351D', 6) + this.sipky(this.obrat ? p.slice(0, this.obrat + 1) : p); }
     if (this.navrat) s += cara(this.cesta(this.navrat.map(b => this.naPlochu(b))), '#17323F', 5, 'stroke-dasharray=".1 11"');
-    if (this.ja) { const [x, y] = this.naPlochu(this.ja); s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="30" fill="#17323F" opacity=".16"/><path transform="rotate(${this.smer || 0})" d="M0-21L15 15 0 7-15 15z" fill="#17323F" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></g>`; }
+    if (this.ja) { const [x, y] = this.naPlochu(this.ja); s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="${Math.max(30, this.presnost >= 60 ? this.presnost * this.s / (40075016 * Math.cos(this.ja[0] * Math.PI / 180)) : 0).toFixed(0)}" fill="#17323F" opacity=".16"/><path transform="rotate(${this.smer || 0})" d="M0-21L15 15 0 7-15 15z" fill="#17323F" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></g>`; }
     this.g.innerHTML = s;
     (this.mista || []).forEach((m, i) => { const [x, y] = this.naPlochu(m.bod); this.prvky[i].style.transform = `translate(${x}px,${y}px)`; });
   }
