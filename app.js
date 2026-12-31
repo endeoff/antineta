@@ -18,7 +18,7 @@ const STROMY = [[.07, 46], [.13, 30], [.67, 48], [.73, 32], [.93, 40]];
 function kopce(v) {
   const e = $('.zem'); if (!e) return; const w = e.clientWidth, h = e.clientHeight, n = 120, b = Array.from({ length: n + 1 }, (_, i) => v.bod(v.delka * i / n)[2]), a = Math.min(...b), c = Math.max(...b), y = x => 98 - 54 * (x - a) / Math.max(100, c - a);
   e.querySelectorAll('svg.k,img,.chodec').forEach(x => x.remove()); const o = obdobi(v.den), p = S.ved ? S.ved.metry / v.delka : null;
-  let s = `<svg class="k" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path fill="var(--zeme)" d="M0 ${h}${b.map((q, i) => `L${(w * i / n).toFixed(1)} ${y(q).toFixed(1)}`).join('')}L${w} ${h}z"/></svg>`;
+  let s = `<svg class="k" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="louka" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--l1)"/><stop offset=".35" stop-color="var(--l2)"/><stop offset=".6" stop-color="var(--zeme)"/></linearGradient></defs><path fill="url(#louka)" d="M0 ${h}${b.map((q, i) => `L${(w * i / n).toFixed(1)} ${y(q).toFixed(1)}`).join('')}L${w} ${h}z"/></svg>`;
   for (const [k, l] of STROMY) if (p == null || Math.abs(p - k) * w > 30) s = `<img src="strom-${o}.svg" alt="" style="left:${w * k - l * .22}px;top:${y(b[Math.round(k * n)]) + 4 - l}px;width:${l * .44}px;height:${l}px">` + s;
   if (p != null) s += `<div class="chodec" style="left:${Math.min(w - 44, Math.max(2, w * p - 21))}px;top:${y(b[Math.round(p * n)]) - 40}px">${ikona(v.zpusob)}</div>`;
   e.insertAdjacentHTML('afterbegin', s);
@@ -26,7 +26,7 @@ function kopce(v) {
 const zdroje = () => `<div class="zdroje"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>${mapa?.jeTopo ? '<a href="https://www.cuzk.gov.cz/Predpisy/Podminky-poskytovani-prostor-dat-a-sitovych-sluzeb/Podminky-poskytovani-sitovych-sluzeb-CUZK.aspx" target="_blank" rel="noopener">ČÚZK – on-line</a>' : ''}</div>`;
 const jeOkruh = v => Bod.dal(v.body[0], v.body[v.body.length - 1]) < 60;
 const body = v => [...v.mista.map(m => ({ ...m })), ...(jeOkruh(v) ? [] : [{ bod: v.body[v.body.length - 1], druh: 'vlajka', typ: 'cil' }]), { bod: v.body[0], druh: 'start', typ: 'start', nazev: v.start }];
-function vzhled(o) { document.body.className = o; $('meta[name=theme-color]').content = { zima: '#A9CEE8', jaro: '#A9DDF0', leto: '#7CCBEC', podzim: '#F0C6A2' }[o]; }
+function vzhled(o) { document.body.className = o; $('meta[name=theme-color]').content = { zima: '#6FA8D0', jaro: '#8CCBEA', leto: '#3FA2DC', podzim: '#EDBB97' }[o]; }
 
 function uvod() {
   mapa = null; vzhled(obdobi(new Date())); app.className = 'uv';
